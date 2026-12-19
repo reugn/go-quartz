@@ -627,6 +627,39 @@ func TestScheduler_StartStop(t *testing.T) {
 	assert.Equal(t, sched.IsStarted(), false)
 }
 
+func TestScheduler_StopStartRestart(t *testing.T) {
+	t.Parallel()
+
+	for i := 0; i < 100; i++ {
+		sched, err := quartz.NewStdScheduler()
+		assert.IsNil(t, err)
+
+		ctx := context.Background()
+		sched.Start(ctx)
+		sched.Stop()
+
+		// restart right away, before the first run's context
+		// watcher goroutine had a chance to observe the cancellation
+		sched.Start(ctx)
+		time.Sleep(time.Millisecond)
+		assert.Equal(t, sched.IsStarted(), true)
+
+		sched.Stop()
+		assert.Equal(t, sched.IsStarted(), false)
+	}
+
+	// the restarted scheduler still stops when its own context is canceled
+	sched, err := quartz.NewStdScheduler()
+	assert.IsNil(t, err)
+	sched.Start(context.Background())
+	sched.Stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	sched.Start(ctx)
+	cancel()
+	time.Sleep(10 * time.Millisecond)
+	assert.Equal(t, sched.IsStarted(), false)
+}
+
 func TestScheduler_OptionErrors(t *testing.T) {
 	t.Parallel()
 

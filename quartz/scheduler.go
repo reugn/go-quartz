@@ -83,6 +83,7 @@ type StdScheduler struct {
 	wg  sync.WaitGroup
 
 	interrupt chan struct{}
+	runCtx    context.Context
 	cancel    context.CancelFunc
 	dispatch  chan dispatchedJob
 	started   bool
@@ -359,7 +360,8 @@ func (sched *StdScheduler) Start(ctx context.Context) {
 	}
 
 	ctx, sched.cancel = context.WithCancel(ctx)
-	go func() { <-ctx.Done(); sched.Stop() }()
+	sched.runCtx = ctx
+	go func() { <-ctx.Done(); sched.stopRun(ctx) }()
 
 	// start worker pool if configured
 	sched.startWorkers(ctx)
@@ -541,6 +543,25 @@ func (sched *StdScheduler) Stop() {
 		return
 	}
 
+	sched.stop()
+}
+
+// stopRun stops the scheduler when its context is done, unless the
+// run that the context belongs to has already been stopped. This keeps
+// a run's context watcher from stopping a later run after a restart.
+func (sched *StdScheduler) stopRun(ctx context.Context) {
+	sched.mtx.Lock()
+	defer sched.mtx.Unlock()
+
+	if !sched.started || sched.runCtx != ctx {
+		return
+	}
+
+	sched.stop()
+}
+
+// stop cancels the current run. It must be called with sched.mtx held.
+func (sched *StdScheduler) stop() {
 	sched.logger.Info("Closing the scheduler")
 	sched.cancel()
 	sched.started = false
